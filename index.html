@@ -137,13 +137,16 @@ if (room) {
   const setStatus = (t, ok) => { $("st").textContent = t; $("st").style.background = ok ? "#1F7A46" : "#1E3566"; };
   function connect() {
     if (typeof Peer === "undefined") { setStatus("Geen internet: kan niet verbinden"); return; }
-    const peer = new Peer();
+    const peer = new Peer(); let ok = false;
+    setStatus("Stap 1: koppelserver zoeken…");
     peer.on("open", () => {
+      setStatus("Stap 2: schip " + room + " zoeken…");
       conn = peer.connect(PREFIX + room, { reliable: false });
-      conn.on("open", () => setStatus("Verbonden met het schip", true));
+      conn.on("open", () => { ok = true; setStatus("Verbonden met het schip", true); });
+      setTimeout(() => { if (!ok && conn && !conn.open) { setStatus("Schip " + room + " gevonden, maar geen lijn (netwerk). Opnieuw…"); try { peer.destroy(); } catch (_) {} setTimeout(connect, 1500); } }, 9000);
       conn.on("close", () => { setStatus("Verbinding kwijt, opnieuw proberen…"); peer.destroy(); setTimeout(connect, 1200); });
     });
-    peer.on("error", e => { setStatus("Verbinden lukt niet (" + e.type + ")"); try { peer.destroy(); } catch (_) {} setTimeout(connect, 2500); });
+    peer.on("error", e => { setStatus(e.type === "peer-unavailable" ? "Schip " + room + " niet gevonden. Staat het spel open op de laptop?" : "Verbinden lukt niet (" + e.type + ")"); try { peer.destroy(); } catch (_) {} setTimeout(connect, 2500); });
   }
   function onMotion(e) {
     const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
@@ -212,7 +215,7 @@ function host() {
   if (typeof Peer === "undefined") { pstSet("Geen internet op de laptop"); return; }
   const peer = hostPeer = new Peer(PREFIX + code); let dead = false;
   const again = (fresh, ms) => { if (dead) return; dead = true; try { peer.destroy(); } catch (_) {} if (fresh) newCode(); setTimeout(host, ms); };
-  peer.on("open", () => { if (!connected) pstSet("Wachten op het stuur"); });
+  peer.on("open", () => { if (!connected) pstSet("Wachten op het stuur · " + code); });
   peer.on("connection", c => {
     c.on("data", d => {
       if (!d) return;
