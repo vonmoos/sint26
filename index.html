@@ -199,20 +199,31 @@ for (const n of names) { const im = new Image(); im.onload = () => { loaded++; }
 const put = (n, px, py) => { const s = SP[n]; x.drawImage(s.im, px + s.x0, py + s.y0, s.w, s.h); };
 
 /* --- koppeling met de telefoon --- */
-let code = sessionStorage.getItem("code");
-if (!code) { code = Math.random().toString(36).slice(2, 7); sessionStorage.setItem("code", code); }
-const link = location.origin + location.pathname + "?r=" + code;
-if (typeof qrcode !== "undefined") { const q = qrcode(0, "M"); q.addData(link); q.make(); $("qr").innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
-let phone = 0, phoneAt = -1e9, connected = false;
+let code = sessionStorage.getItem("code"), phone = 0, phoneAt = -1e9, connected = false, hostPeer = null;
+const newCode = () => { code = Math.random().toString(36).slice(2, 7); sessionStorage.setItem("code", code); };
+if (!code) newCode();
+const pstSet = (txt, ok) => { $("pst").className = ok ? "ok" : ""; $("pst").lastChild.textContent = txt; };
+function drawQR() {
+  const link = location.origin + location.pathname + "?r=" + code;
+  if (typeof qrcode !== "undefined") { const q = qrcode(0, "M"); q.addData(link); q.make(); $("qr").innerHTML = q.createSvgTag({ cellSize: 4, margin: 8, scalable: true }); }
+}
 function host() {
-  if (typeof Peer === "undefined") return;
-  const peer = new Peer(PREFIX + code);
-  peer.on("connection", c => c.on("data", d => {
-    if (!d) return;
-    if (typeof d.a === "number") { phone = d.a; phoneAt = performance.now(); if (!connected) { connected = true; $("pst").className = "ok"; $("pst").lastChild.textContent = "Stuur verbonden"; } }
-    if (d.start) pressStart();
-  }));
-  peer.on("disconnected", () => { try { peer.reconnect(); } catch (_) {} });
+  drawQR();
+  if (typeof Peer === "undefined") { pstSet("Geen internet op de laptop"); return; }
+  const peer = hostPeer = new Peer(PREFIX + code); let dead = false;
+  const again = (fresh, ms) => { if (dead) return; dead = true; try { peer.destroy(); } catch (_) {} if (fresh) newCode(); setTimeout(host, ms); };
+  peer.on("open", () => { if (!connected) pstSet("Wachten op het stuur"); });
+  peer.on("connection", c => {
+    c.on("data", d => {
+      if (!d) return;
+      if (typeof d.a === "number") { phone = d.a; phoneAt = performance.now(); if (!connected) { connected = true; pstSet("Stuur verbonden", true); } }
+      if (d.start) pressStart();
+    });
+    c.on("close", () => { connected = false; pstSet("Stuur kwijt, scan opnieuw"); });
+  });
+  // code nog bezet (bijvoorbeeld na verversen): nieuwe code en nieuwe QR; andere storing: opnieuw proberen
+  peer.on("error", e => { if (e.type === "unavailable-id") { pstSet("Nieuwe code, scan opnieuw"); again(true, 300); } else if (e.type !== "peer-unavailable") { pstSet("Verbinding zoeken… (" + e.type + ")"); again(false, 2500); } });
+  peer.on("disconnected", () => { try { peer.reconnect(); } catch (_) { again(false, 1500); } });
 }
 host();
 const keys = {}; let keyAngle = 0;
