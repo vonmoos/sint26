@@ -182,7 +182,15 @@ if (room) {
     }
     requestAnimationFrame(loop);
   }
+  // scherm wakker houden: eerst de nette manier, en daarnaast een onzichtbaar stil filmpje (werkt ook in de energiebesparingsstand)
+  let wl = null, wv = null;
+  const awake = async () => { if (document.visibilityState !== "visible") return;
+    try { if (navigator.wakeLock && (!wl || wl.released)) { wl = await navigator.wakeLock.request("screen"); } } catch (_) {}
+    try { if (wv && wv.paused) wv.play().catch(() => {}); } catch (_) {} };
+  const wakeVideo = () => { if (wv) return; try { wv = document.createElement("video"); wv.setAttribute("playsinline", ""); wv.setAttribute("webkit-playsinline", ""); wv.loop = true; wv.volume = 0.01; wv.src = "data:video/mp4;base64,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";
+    wv.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none"; document.body.appendChild(wv); wv.play().catch(() => {}); } catch (_) {} };
   $("go").onclick = async () => {
+    wakeVideo();
     try {
       if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
         const r = await DeviceMotionEvent.requestPermission();
@@ -190,8 +198,7 @@ if (room) {
       }
     } catch (err) { $("hint").textContent = "Beweging niet beschikbaar: " + err.message; return; }
     window.addEventListener("devicemotion", onMotion);
-    const awake = async () => { try { if (navigator.wakeLock && document.visibilityState === "visible") await navigator.wakeLock.request("screen"); } catch (_) {} };
-    awake(); document.addEventListener("visibilitychange", awake);
+    awake(); document.addEventListener("visibilitychange", awake); setInterval(awake, 10000); addEventListener("touchstart", awake, { passive: true });
     $("go").style.display = "none"; for (const b of ["sail", "mid2", "flip"]) $(b).style.display = "block";
     relaySend = relay(room, null, on => { viaRelay = on; if (on && !(conn && conn.open)) setStatus0("Verbonden met het schip", true); });
     connect(); loop();
@@ -248,10 +255,11 @@ function host() {
 }
 host();
 const keys = {}; let keyAngle = 0;
-addEventListener("keydown", e => { keys[e.key] = true; if (e.key === " " || e.key === "Enter") { e.preventDefault(); pressStart(); }
+addEventListener("keydown", e => { keys[e.key] = true; if (e.key === " " || e.key === "Enter") { e.preventDefault(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); if (!e.repeat) pressStart(); }
   if ((e.key === "r" || e.key === "R") && state === "pause") restart();
   if (e.key === "Escape") { if (state === "play") pause(true); else if (state === "pause" || state === "done") stopGame(); } });
-addEventListener("keyup", e => { keys[e.key] = false; });
+addEventListener("keyup", e => { keys[e.key] = false; if (e.key === " " || e.key === "Enter") e.preventDefault(); });
+for (const b of document.querySelectorAll("#pause button")) { b.tabIndex = -1; b.addEventListener("mousedown", e => e.preventDefault()); }
 addEventListener("pointerdown", () => audio()); addEventListener("keydown", () => audio());
 setInterval(() => { $("mute").style.display = (state !== "pause" && (!AC || AC.state !== "running")) ? "block" : "none"; }, 400);
 
@@ -416,6 +424,11 @@ function shout(k, delay) {
   audio(); if (!AC) return; const at = AC.currentTime + (delay || 0);
   const go = b => { if (!b) return; const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = b; g.gain.value = 1.7; s.connect(g); g.connect(AC.destination); s.start(Math.max(at, AC.currentTime)); };
   if (VOB[k]) go(VOB[k]); else if (VOB["p_" + k]) VOB["p_" + k].then(go);
+}
+function pause(on) {        // spel stilzetten of hervatten; het geluid gaat mee op pauze
+  if (on && state !== "play") return; if (!on && state !== "pause") return;
+  state = on ? "pause" : "play"; $("pause").style.display = on ? "flex" : "none";
+  try { if (AC) { if (on) AC.suspend(); else AC.resume(); } } catch (_) {}
 }
 function restart() { if (state === "pause") pause(false); newGame(); state = "play"; banner("Trossen los!"); shout("maatje", .15); $("endui").style.display = "none"; $("sunk").style.display = "none"; }
 function stopGame() {     // terug naar het startscherm
