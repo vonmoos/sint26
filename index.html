@@ -6,6 +6,7 @@
 <title>Kapitein Elisabeth en de schat van Sint</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Lilita+One&display=swap">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <style>
 html,body{margin:0;height:100%;background:#0B1B3A;color:#1B4F6B;font-family:'Baloo 2',system-ui,-apple-system,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
@@ -125,6 +126,19 @@ html,body{margin:0;height:100%;background:#0B1B3A;color:#1B4F6B;font-family:'Bal
 <script>
 "use strict";
 const PREFIX = "schatvansint-";
+// rechtstreekse lijn (WebRTC) met extra hulpservers, plus een omweg via openbare berichtenservers als de rechtstreekse lijn niet lukt
+const PEERCFG = { config: { iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun.cloudflare.com:3478"] },
+  { urls: ["turn:eu-0.turn.peerjs.com:3478", "turn:us-0.turn.peerjs.com:3478"], username: "peerjs", credential: "peerjsp" }] } };
+const BROKERS = new URLSearchParams(location.search).get("mq") ? [new URLSearchParams(location.search).get("mq")] : ["wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081/mqtt", "wss://broker.emqx.io:8084/mqtt"];
+function relay(code, onMsg, onState) {        // geeft een functie terug om te versturen
+  const cl = []; if (typeof mqtt === "undefined") return () => false; const topic = "schatvansint/" + code + "/stuur";
+  for (const u of BROKERS) { try { const c = mqtt.connect(u, { clientId: "svs_" + Math.random().toString(36).slice(2, 10), keepalive: 30, reconnectPeriod: 2000, connectTimeout: 8000, clean: true });
+    c.on("connect", () => { if (onMsg) c.subscribe(topic, { qos: 0 }); if (onState) onState(cl.some(k => k.connected)); });
+    c.on("close", () => { if (onState) onState(cl.some(k => k.connected)); }); c.on("error", () => {});
+    if (onMsg) c.on("message", (_, m) => { try { onMsg(JSON.parse(m.toString())); } catch (_) {} });
+    cl.push(c); } catch (_) {} }
+  return obj => { let sent = false; const s = JSON.stringify(obj); for (const c of cl) if (c.connected) { c.publish(topic, s, { qos: 0 }); sent = true; if (obj.a !== undefined) break; } return sent; };
+}
 const QS = new URLSearchParams(location.search), room = QS.get("r");
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -135,18 +149,20 @@ if (room) {
   $("stage").style.display = "none"; $("pad").style.display = "flex";
   let conn = null, zero = null, raw = 0, smooth = 0, flip = localStorage.getItem("flipB") === "1" ? 1 : -1, flat = false;
   const setStatus = (t, ok) => { $("st").textContent = t; $("st").style.background = ok ? "#1F7A46" : "#1E3566"; };
+  let viaRelay = false, relaySend = () => false, lastRelay = 0, nonce = 0;
+  const setStatus0 = setStatus; const say = (txt, ok) => { if (ok || !viaRelay) setStatus0(txt, ok); };
   function connect() {
-    if (typeof Peer === "undefined") { setStatus("Geen internet: kan niet verbinden"); return; }
-    const peer = new Peer(); let ok = false;
-    setStatus("Stap 1: koppelserver zoeken…");
+    if (typeof Peer === "undefined") { say("Geen internet: kan niet verbinden"); return; }
+    const peer = new Peer(PEERCFG); let ok = false;
+    say("Schip zoeken…");
     peer.on("open", () => {
-      setStatus("Stap 2: schip " + room + " zoeken…");
+      say("Schip zoeken…");
       conn = peer.connect(PREFIX + room, { reliable: false });
-      conn.on("open", () => { ok = true; setStatus("Verbonden met het schip", true); });
-      setTimeout(() => { if (!ok && conn && !conn.open) { setStatus("Schip " + room + " gevonden, maar geen lijn (netwerk). Opnieuw…"); try { peer.destroy(); } catch (_) {} setTimeout(connect, 1500); } }, 9000);
-      conn.on("close", () => { setStatus("Verbinding kwijt, opnieuw proberen…"); peer.destroy(); setTimeout(connect, 1200); });
+      conn.on("open", () => { ok = true; say("Verbonden met het schip", true); });
+      setTimeout(() => { if (!ok && conn && !conn.open) { say("Schip zoeken…"); try { peer.destroy(); } catch (_) {} setTimeout(connect, 1500); } }, 9000);
+      conn.on("close", () => { conn = null; say("Schip zoeken…"); if (viaRelay) setStatus0("Verbonden met het schip", true); peer.destroy(); setTimeout(connect, 1200); });
     });
-    peer.on("error", e => { setStatus(e.type === "peer-unavailable" ? "Schip " + room + " niet gevonden. Staat het spel open op de laptop?" : "Verbinden lukt niet (" + e.type + ")"); try { peer.destroy(); } catch (_) {} setTimeout(connect, 2500); });
+    peer.on("error", e => { say("Schip zoeken…"); try { peer.destroy(); } catch (_) {} setTimeout(connect, 2500); });
   }
   function onMotion(e) {
     const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
@@ -161,7 +177,8 @@ if (room) {
       $("wg").setAttribute("transform", "rotate(" + smooth.toFixed(1) + ")");
       $("deg").textContent = Math.round(Math.abs(smooth)) + "°" + (Math.abs(smooth) < 2 ? "" : smooth > 0 ? " →" : " ←");
       $("hint").textContent = flat ? "Houd de telefoon rechtop" : "Draai als een stuurwiel";
-      if (conn && conn.open) conn.send({ a: Math.round(smooth * 10) / 10 });
+      const msg = { a: Math.round(smooth * 10) / 10 };
+      if (conn && conn.open) conn.send(msg); else { const now = performance.now(); if (now - lastRelay > 40) { lastRelay = now; relaySend(msg); } }
     }
     requestAnimationFrame(loop);
   }
@@ -176,6 +193,7 @@ if (room) {
     const awake = async () => { try { if (navigator.wakeLock && document.visibilityState === "visible") await navigator.wakeLock.request("screen"); } catch (_) {} };
     awake(); document.addEventListener("visibilitychange", awake);
     $("go").style.display = "none"; for (const b of ["sail", "mid2", "flip"]) $(b).style.display = "block";
+    relaySend = relay(room, null, on => { viaRelay = on; if (on && !(conn && conn.open)) setStatus0("Verbonden met het schip", true); });
     connect(); loop();
   };
   $("mid2").onclick = () => { zero = raw; smooth = 0; };
@@ -185,7 +203,7 @@ if (room) {
     if (a === 90 || a === -90 || a === 270) { p.style.cssText += ";position:fixed;left:50%;top:50%;width:100vh;height:100vw;transform:translate(-50%,-50%) rotate(" + (a === 90 ? -90 : 90) + "deg)"; }
     else { p.style.position = ""; p.style.left = ""; p.style.top = ""; p.style.width = ""; p.style.height = "100%"; p.style.transform = ""; } };
   addEventListener("orientationchange", () => setTimeout(upright, 60)); addEventListener("resize", upright); upright();
-  $("sail").textContent = "Afvaren / pauze"; $("sail").onclick = () => { if (conn && conn.open) conn.send({ start: 1 }); };
+  $("sail").textContent = "Afvaren / pauze"; $("sail").onclick = () => { const m = { start: 1, n: Date.now() + "" + (++nonce) }; if (conn && conn.open) conn.send(m); else relaySend(m); };
 }
 
 /* ===================== LAPTOP: het spel ===================== */
@@ -210,22 +228,22 @@ function drawQR() {
   const link = location.origin + location.pathname + "?r=" + code;
   if (typeof qrcode !== "undefined") { const q = qrcode(0, "M"); q.addData(link); q.make(); $("qr").innerHTML = q.createSvgTag({ cellSize: 4, margin: 8, scalable: true }); }
 }
+let lastStart = "", relayOn = "";
+function onPhone(d) {
+  if (!d) return;
+  if (typeof d.a === "number") { phone = d.a; phoneAt = performance.now(); if (!connected) { connected = true; pstSet("Stuur verbonden", true); } }
+  if (d.start) { if (d.n && d.n === lastStart) return; lastStart = d.n || ""; pressStart(); }
+}
+setInterval(() => { if (connected && performance.now() - phoneAt > 4000) { connected = false; pstSet("Wachten op het stuur"); } }, 1000);
 function host() {
-  drawQR();
+  drawQR(); if (relayOn !== code) { relayOn = code; relay(code, onPhone, null); }
   if (typeof Peer === "undefined") { pstSet("Geen internet op de laptop"); return; }
-  const peer = hostPeer = new Peer(PREFIX + code); let dead = false;
+  const peer = hostPeer = new Peer(PREFIX + code, PEERCFG); let dead = false;
   const again = (fresh, ms) => { if (dead) return; dead = true; try { peer.destroy(); } catch (_) {} if (fresh) newCode(); setTimeout(host, ms); };
-  peer.on("open", () => { if (!connected) pstSet("Wachten op het stuur · " + code); });
-  peer.on("connection", c => {
-    c.on("data", d => {
-      if (!d) return;
-      if (typeof d.a === "number") { phone = d.a; phoneAt = performance.now(); if (!connected) { connected = true; pstSet("Stuur verbonden", true); } }
-      if (d.start) pressStart();
-    });
-    c.on("close", () => { connected = false; pstSet("Stuur kwijt, scan opnieuw"); });
-  });
+  peer.on("open", () => { if (!connected) pstSet("Wachten op het stuur"); });
+  peer.on("connection", c => { c.on("data", onPhone); });
   // code nog bezet (bijvoorbeeld na verversen): nieuwe code en nieuwe QR; andere storing: opnieuw proberen
-  peer.on("error", e => { if (e.type === "unavailable-id") { pstSet("Nieuwe code, scan opnieuw"); again(true, 300); } else if (e.type !== "peer-unavailable") { pstSet("Verbinding zoeken… (" + e.type + ")"); again(false, 2500); } });
+  peer.on("error", e => { if (e.type === "unavailable-id") { pstSet("Scan opnieuw"); again(true, 300); } else if (["network", "server-error", "socket-error", "socket-closed"].indexOf(e.type) >= 0) { again(false, 4000); } });
   peer.on("disconnected", () => { try { peer.reconnect(); } catch (_) { again(false, 1500); } });
 }
 host();
