@@ -106,12 +106,11 @@ html,body{margin:0;height:100%;background:#0B1B3A;color:#1B4F6B;font-family:'Bal
     <div style="position:absolute;left:0;right:0;top:162px;display:flex;justify-content:center"><div style="padding:4px 30px;border-radius:999px;background:#FFF4DC;font-family:'Lilita One','Baloo 2',sans-serif;font-size:40px;color:#1D2E5A;transform:rotate(-2deg)">en de schat van Sint</div></div>
     <div id="qrcard" class="wood" style="top:262px"><div id="qr"></div><b>Scan om te sturen</b><div id="pst"><i></i><span>Wachten op het stuur</span></div></div>
     <div style="position:absolute;left:0;right:0;top:536px;text-align:center;font-family:'Lilita One','Baloo 2',sans-serif;font-size:26px;color:#fff;text-shadow:0 2px 0 rgba(27,94,122,.45);animation:hint 1.6s ease-in-out infinite alternate">Druk op spatie om af te varen</div>
-    <div style="position:absolute;left:0;right:0;top:572px;text-align:center;font-size:16px;font-weight:600;color:#fff;opacity:.75">F = volledig scherm</div>
   </div>
   <div id="endui" style="display:none"><div id="bubble">Hoera, daar is ze!</div><div id="win" class="wood"></div><div id="again">Spatie = nog een keer · Esc = stoppen</div></div>
   <div id="mute">Geluid staat uit: druk op een toets of klik op dit scherm</div>
   <div id="pause"><div class="menu wood"><h2>Pauze</h2>
-    <button id="pgo">Doorgaan <small>spatie</small></button><button id="pre">Opnieuw beginnen <small>R</small></button><button id="pst2">Stoppen <small>Esc</small></button></div></div>
+    <button id="pgo">Doorgaan <small>spatie</small></button><button id="pre">Opnieuw beginnen <small>R</small></button><button id="pst2">Stoppen <small>Esc</small></button><div style="text-align:center;font-size:16px;font-weight:600;color:#FFE9C4;margin-top:2px">F = volledig scherm</div></div></div>
   <div id="sunk"><div>Schipbreuk!<small>Terug naar de haven…</small></div></div>
 </div>
 <div id="pad">
@@ -363,8 +362,9 @@ function generate(seed) {
     if (kind === "turbines") for (let k = -1; k <= 1; k++) items.push({ kind: "turbine", wx: wx + k * 105, y: ay - (k === 0 ? 14 : 0), t, hit: false });
     else items.push({ kind, wx, y: ay, t, hit: false });
   };
-  let lastDir = 1;
+  let lastDir = 1, nBlock = 0; const bands = new Array(31).fill(0), MAXFREE = +(QS.get("mf") || 3);
   const obstacle = (t, ph, dtPrev) => {
+    const i0 = items.length;
     const wx = Xat(t) + BX, harbour = wx < 2520, lo = harbour ? 300 : 228, hi = harbour ? 510 : 606, mn = STEP[ph][0];
     const reach = (stormAt(t) > .5 ? 120 : windAt(t) > .5 ? 150 : 185) * Math.max(.8, dtPrev - .55), mx = Math.min(STEP[ph][1], reach);
     // richting: vaak afwisselend, maar ook geregeld twee of drie keer dezelfde kant op, tot bijna aan de rand
@@ -380,6 +380,19 @@ function generate(seed) {
     if (ny - 217 > 150 && !harbour) items.push({ kind: "ball", wx: wx + 8, y: 229, t, hit: false });
     if (650 - ny > 150 && !harbour) items.push({ kind: "rocks", wx: wx + 8, y: 652, t, hit: false });
     if (!harbour) { const dy = ny > 420 ? 215 + rnd() * 40 : 640 + rnd() * 50; deco.push({ kind: stormAt(t) > .5 ? "wavelet" : pick(["gull", "smallrock", "gull"]), wx: wx + 260 + rnd() * 200, y: dy }); }
+    // regel tegen rechtdoor varen: per strook water houden we bij hoeveel obstakels je er achter elkaar ongemoeid langs komt.
+    // Wordt dat er te veel, dan komt er op die strook ook iets te liggen (de doorgang zelf blijft altijd vrij).
+    const covers = (o, y0) => { const h = HITS[o.kind]; return h && Math.abs(y0 + 12 - (o.y + h[1])) < h[3] + 22; };
+    if (!harbour && !QS.get("nolazy")) for (let pass = 0; pass < (ph >= 2 ? 2 : 1); pass++) {
+      let best = -1, bestRun = 0;
+      for (let k = 0; k < bands.length; k++) { const y0 = 240 + k * 12; let hit = false; for (let i = i0; i < items.length; i++) if (covers(items[i], y0)) { hit = true; break; }
+        if (!hit && bands[k] >= MAXFREE && Math.abs(y0 - ny) >= 96 && (bands[k] > bestRun || (bands[k] === bestRun && rnd() < .3))) { best = k; bestRun = bands[k]; } }
+      if (best < 0) break;
+      const y0 = 240 + best * 12, kind = pick(y0 > ny ? ["rocks", "shark", "wreck", "rocks", "seal"] : ["seal", "rocks", "octopus", "ball", "seal"]), h = HITS[kind];
+      if (Math.abs(ny - y0) < h[3] + 18 + GAP[ph] * .6 + 14) break;
+      items.push({ kind, wx: wx + 8 + (rnd() - .5) * 30, y: clamp(y0 + 12 - h[1], 150, 716), t, hit: false }); nBlock++;
+    }
+    for (let k = 0; k < bands.length; k++) { const y0 = 240 + k * 12; let hit = false; for (let i = i0; i < items.length; i++) if (covers(items[i], y0)) { hit = true; break; } bands[k] = hit ? 0 : bands[k] + 1; }
     way.push({ t, y: ny }); y = ny;
   };
   let tt = 5.4, bridged = false, gapT = 3;
@@ -395,6 +408,9 @@ function generate(seed) {
   }
   { const N = 15, all = cookies.slice().sort((a, b) => a.t - b.t);       // niet bij elke doorgang een pepernoot: 15 stuks, verspreid over de hele tocht
     if (all.length > N) { cookies = []; for (let i = 0; i < N; i++) { const j = Math.min(all.length - 1, Math.floor((i + rnd()) * all.length / N)); if (cookies[cookies.length - 1] !== all[j]) cookies.push(all[j]); } } }
+  { let worst = 0; const ts = [...new Set(items.filter(o => o.kind !== "bridge" && o.t > TB).map(o => o.t))].sort((a, b) => a - b);   // controlegetal: langste reeks obstakels die je op één rechte lijn ongemoeid voorbij vaart
+    for (let y0 = 240; y0 <= 600; y0 += 12) { let run = 0; for (const tt of ts) { const hit = items.some(o => o.t === tt && HITS[o.kind] && Math.abs(y0 + 12 - (o.y + HITS[o.kind][1])) < HITS[o.kind][3] + 22); run = hit ? 0 : run + 1; worst = Math.max(worst, run); } }
+    window.__straight = [worst, ts.length, nBlock]; }
   way.push({ t: 93, y: 585 }, { t: 199, y: 585 });
   for (let i = 0; i < 6; i++) deco.push({ kind: "cloud", wx: Xat(53 + i * 3.6) + 300 + rnd() * 500, y: 205 + rnd() * 20, top: true });
   for (let i = 0; i < 8; i++) deco.push({ kind: i % 3 ? "wavelet" : "bigwave", wx: Xat(53 + i * 2.6) + 500 + rnd() * 500, y: rnd() < .5 ? 215 + rnd() * 30 : 690 + rnd() * 20 });
