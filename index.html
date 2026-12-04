@@ -71,10 +71,10 @@ html,body{margin:0;height:100%;background:#0B1B3A;color:#1B4F6B;font-family:'Bal
 /* telefoon */
 #pad{display:none;height:100%;background:#12224A;color:#fff;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;box-sizing:border-box;text-align:center}
 #pad button{font:inherit;font-size:22px;font-weight:800;border:0;border-radius:18px;min-height:60px;width:100%;max-width:340px}
-#go,#mid2,#sail{background:#F6C443;color:#12224A}
-#flip{background:transparent;color:#fff;border:2px solid #5F7BC0!important;font-size:19px!important;font-weight:600!important;min-height:52px!important}
+#go,#sail{background:#F6C443;color:#12224A}
+#flip,#mid2{background:transparent;color:#fff;border:2px solid #5F7BC0!important;font-size:19px!important;font-weight:600!important;min-height:52px!important}
 #wheel{width:250px;height:250px}
-#deg{font-size:56px;font-weight:800;line-height:1}
+#deg{display:grid;grid-template-columns:70px auto 70px;align-items:center;justify-content:center;font-size:56px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}#deg i{font-style:normal;font-size:44px;color:#F6C443;visibility:hidden}#deg i.on{visibility:visible}#dl{text-align:right}#dr{text-align:left}#dn{min-width:118px;text-align:center}
 #st{font-size:19px;font-weight:600;padding:10px 20px;border-radius:999px;background:#1E3566}
 #hint{font-size:17px;color:#C9D6F2;min-height:22px}
 </style>
@@ -116,7 +116,7 @@ html,body{margin:0;height:100%;background:#0B1B3A;color:#1B4F6B;font-family:'Bal
 <div id="pad">
   <div id="st">Nog niet verbonden</div>
   <svg id="wheel" viewBox="-130 -130 260 260"><path d="M0 -128 l-10 0 l10 18 l10 -18 Z" fill="#F6C443"/><g id="wg"><g stroke="#C98A4E" stroke-width="12" stroke-linecap="round"><path d="M0 -112 V112 M-112 0 H112 M-79 -79 L79 79 M-79 79 L79 -79"/></g><path d="M0 -112 V0" stroke="#E6463C" stroke-width="12" stroke-linecap="round"/><circle r="80" fill="none" stroke="#A0602F" stroke-width="18"/><circle r="18" fill="#F6C443"/></g></svg>
-  <div id="deg">0°</div>
+  <div id="deg"><i id="dl">←</i><span id="dn">0°</span><i id="dr">→</i></div>
   <div id="hint">Houd de telefoon rechtop en tik op Start</div>
   <button id="go">Start</button>
   <button id="sail" style="display:none">Afvaren!</button>
@@ -175,7 +175,7 @@ if (room) {
       let d = ((raw - zero + 540) % 360) - 180; d *= flip;
       smooth += (d - smooth) * 0.35;
       $("wg").setAttribute("transform", "rotate(" + smooth.toFixed(1) + ")");
-      $("deg").textContent = Math.round(Math.abs(smooth)) + "°" + (Math.abs(smooth) < 2 ? "" : smooth > 0 ? " →" : " ←");
+      $("dn").textContent = Math.round(Math.abs(smooth)) + "°"; $("dl").className = smooth < -2 ? "on" : ""; $("dr").className = smooth > 2 ? "on" : "";
       $("hint").textContent = flat ? "Houd de telefoon rechtop" : "Draai als een stuurwiel";
       const msg = { a: Math.round(smooth * 10) / 10 };
       if (conn && conn.open) conn.send(msg); else { const now = performance.now(); if (now - lastRelay > 40) { lastRelay = now; relaySend(msg); } }
