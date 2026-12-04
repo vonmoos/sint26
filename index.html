@@ -313,14 +313,36 @@ const sfxWarn = () => { tone(1400, 0, .25, "sine", .09, 1950); tone(1950, .27, .
 const thunder = () => { burst(0, 2.6, "lowpass", 130, .7, 1.0, .02); burst(.12, 1.8, "lowpass", 340, .5, .45, .05); burst(.5, 2.2, "lowpass", 90, .7, .6, .3); };
 const creak = () => { const f = 62 + Math.random() * 40; tone(f, 0, .34, "sawtooth", .1, f * 1.35); tone(f * 2.02, .05, .28, "square", .035, f * 2.6); };
 const crash = () => { burst(0, 1.7, "lowpass", 900, .4, .55, .45); burst(.5, 1.0, "highpass", 3000, .3, .14, .2); };
-const gull = () => { const b = 1700 + Math.random() * 300, n = 2 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) tone(b * (i % 2 ? 1.3 : 1), i * .23, .22, "triangle", .11, b * (i % 2 ? .85 : 1.35)); };
+// zeemeeuwen: een kleine kolonie van vijf vogels, elk met een eigen stem en een eigen plek (links/rechts, dichtbij/ver)
+const GULLS = [0, 1, 2, 3, 4].map(i => ({ f: 620 + i * 85 + Math.random() * 60, pan: -0.9 + i * .45, rough: 22 + Math.random() * 16 }));
+function gullNote(g, t0, d, vol, far, up) {        // één kreet: nasale, schelle toon die snel omhoog schiet en dan wegzakt ("kjauw")
+  const T = AC.currentTime + t0, o = AC.createOscillator(), o2 = AC.createOscillator(), lfo = AC.createOscillator(), lg = AC.createGain(), bp = AC.createBiquadFilter(), bp2 = AC.createBiquadFilter(), lp = AC.createBiquadFilter(), g1 = AC.createGain(), mix = AC.createGain();
+  const f = g.f * (up || 1); o.type = "sawtooth"; o2.type = "square";
+  for (const [osc, m] of [[o, 1], [o2, 2.01]]) { osc.frequency.setValueAtTime(f * .72 * m, T); osc.frequency.exponentialRampToValueAtTime(f * 1.32 * m, T + d * .22); osc.frequency.exponentialRampToValueAtTime(f * 1.12 * m, T + d * .6); osc.frequency.exponentialRampToValueAtTime(f * .7 * m, T + d); }
+  lfo.frequency.value = g.rough + 20; lg.gain.value = f * .07; lfo.connect(lg); lg.connect(o.frequency); lg.connect(o2.frequency);       // het rauwe randje
+  bp.type = "bandpass"; bp.frequency.value = 2300; bp.Q.value = 2.2; bp2.type = "bandpass"; bp2.frequency.value = 3400; bp2.Q.value = 3;
+  lp.type = "lowpass"; lp.frequency.value = 6000 - 4200 * far;                                                                                // ver weg klinkt doffer
+  g1.gain.setValueAtTime(0.0001, T); g1.gain.exponentialRampToValueAtTime(vol, T + d * .12); g1.gain.setValueAtTime(vol, T + d * .55); g1.gain.exponentialRampToValueAtTime(0.0001, T + d);
+  o.connect(mix); const g2 = AC.createGain(); g2.gain.value = .35; o2.connect(g2); g2.connect(mix); mix.connect(bp); mix.connect(bp2); bp.connect(g1); bp2.connect(g1); g1.connect(lp);
+  let out = lp; if (AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = g.pan * (1 - far * .4); lp.connect(p); out = p; }
+  out.connect(MG); for (const n of [o, o2, lfo]) { n.start(T); n.stop(T + d + .05); }
+}
+window.__gullDemo = async () => { const keepA = AC, keepM = MG; const off = new OfflineAudioContext(2, 44100 * 14, 44100); AC = off; MG = off.createGain(); MG.connect(off.destination);
+  gullCall(GULLS[0], 0, .2); gullCall(GULLS[3], .5, 3.5); gullCall(GULLS[1], 1, 6.5); gullCall(GULLS[4], .2, 9.5); AC = keepA; MG = keepM; const buf = await off.startRendering(); return [Array.from(buf.getChannelData(0)), Array.from(buf.getChannelData(1))]; };
+function gullCall(g, far, t0) {                    // twee soorten roep: de lange lachende reeks, of een paar losse klaaglijke kreten
+  const vol = (.2 - .15 * far) * (.8 + Math.random() * .4); let tt = t0 || 0;
+  if (Math.random() < .55) { const n = 5 + Math.floor(Math.random() * 6); for (let i = 0; i < n; i++) { const d = i < 2 ? .42 : .2 + Math.random() * .04; gullNote(g, tt, d, vol * (i < 2 ? .8 : 1), far, i < 2 ? .92 : 1 + i * .012); tt += d + (i < 2 ? .12 : .05); } }
+  else { const n = 1 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) { const d = .5 + Math.random() * .35; gullNote(g, tt, d, vol, far, .95 + Math.random() * .1); tt += d + .25 + Math.random() * .5; } }
+}
+const gull = quiet => { if (!AC) return; const g = GULLS[Math.floor(Math.random() * GULLS.length)], far = Math.min(1, (quiet ? .55 : 0) + Math.pow(Math.random(), .6));   // meestal op de achtergrond, af en toe vlakbij
+  gullCall(g, far); if (Math.random() < .45) { const h = GULLS[Math.floor(Math.random() * GULLS.length)]; if (h !== g) gullCall(h, Math.min(1, .35 + Math.random() * .65), .4 + Math.random() * 1.2); } };
 const horn = (t0, d) => { tone(147, t0 || 0, d || 1.3, "sawtooth", .07); tone(110, t0 || 0, d || 1.3, "triangle", .16); tone(220, t0 || 0, d || 1.3, "triangle", .06); };
 const fanfare = (t0) => { [[587, 0, .16], [587, .16, .16], [587, .32, .16], [740, .48, .3], [587, .8, .16], [740, .96, .16], [880, 1.12, .9]].forEach(([f, a, d]) => { tone(f, (t0 || 0) + a, d + .12, "triangle", .15); tone(f * 1.5, (t0 || 0) + a, d + .1, "triangle", .05); tone(f / 2, (t0 || 0) + a, d + .12, "square", .04); }); };
 const coins = () => { for (let i = 0; i < 22; i++) tone(2200 + Math.random() * 2600, .2 + Math.random() * 2.6, .16, "sine", .05); };
 const cheer = (t0) => { burst(t0 || 0, 2.8, "bandpass", 1100, .8, .22, .5); burst((t0 || 0) + .3, 2.4, "bandpass", 2200, 1, .13, .6); };
 const sfxSunk = () => { tone(440, 0, .5, "triangle", .15, 220); tone(220, .45, 1.0, "triangle", .15, 70); burst(.3, 1.6, "lowpass", 600, .4, .4, .3); };
 const sfxSprint = () => { horn(0, 1.1); horn(1.3, .5); fanfare(2.0); };
-const sfxArrive = () => { bell(0); shout("sint", .25); fanfare(2.0); coins(); cheer(2.1); };
+const sfxArrive = () => { bell(0); bell(.35); fanfare(.6); coins(); cheer(.8); };
 const whoosh = () => burst(0, 1.6, "lowpass", 500, .4, .14, .7);
 
 /* --- tijdlijn --- */
@@ -425,8 +447,9 @@ const MAXA = 45, VMAX = 330, BOT = !!QS.get("bot"), DOCK = 585;
 let state = "start", t = 0, by = 390, vy = 0, lives = 5, got = 0, inv = 0, flash = 0, bolt = 0, nextBolt = 0, windDir = 1, windNow = 0, nextFlip = 0, firstWind = true, warn = 0, kiNext = 0, kiWarn = 0, kiGust = 0, kiDir = 1, kiNow = 0, sunkT = 0, parts = [], ang = 0, toastT = 0, lastPh = -1, usePhone = false, doneT = 0, stormSaid = false, sndT = { gull: 3, creak: 0, crash: 0, bridge: 0 };
 function newGame() {
   generate((Date.now() ^ (Math.random() * 1e9)) >>> 0);
-  t = 0; by = 390; vy = 0; lives = 5; got = 0; inv = 0; flash = 0; windNow = 0; nextFlip = 0; firstWind = true; stormSaid = false; warn = 0; kiNext = 0; kiWarn = 0; kiGust = 0; kiNow = 0; parts = []; lastPh = -1; doneT = 0; badgeKey = ""; $("banner").classList.remove("go"); sndT = { gull: 3, creak: 0, crash: 0, bridge: 0 }; hud();
+  t = 0; by = 390; vy = 0; lives = 5; got = 0; inv = 0; flash = 0; windNow = 0; nextFlip = 0; firstWind = true; stormSaid = false; warn = 0; kiNext = 0; kiWarn = 0; kiGust = 0; kiNow = 0; parts = []; lastPh = -1; doneT = 0; badgeKey = ""; sintT = false; $("banner").classList.remove("go"); sndT = { gull: 3, creak: 0, crash: 0, bridge: 0 }; hud();
 }
+let sintT = false;
 function pressStart() {
   audio();
   if (state === "start") { bell(); bell(.4); creak(); banner("Trossen los!"); shout("maatje", .15); state = "play"; $("startui").classList.add("out"); $("dream").classList.add("open"); setTimeout(() => { if (state !== "start") $("startui").style.display = "none"; }, 520); setTimeout(() => { if (state !== "start") $("dream").style.display = "none"; }, 2400); $("hud").style.display = "block"; }
@@ -518,7 +541,7 @@ function step(dt) {
   for (const o of items) { if (o.kind !== "whirl") continue; const dx = o.wx - cam - BX, dy = o.y - (by + 12); if (Math.abs(dx) < 300 && Math.abs(dy) < 230) { const k = (1 - Math.abs(dx) / 300) * (1 - Math.abs(dy) / 230); suck += Math.sign(dy) * k * 190; near = Math.max(near, k); } if (Math.abs(dx) < 520) near = Math.max(near, .25 * (1 - Math.abs(dx) / 520)); }
   ambience(speed(t), w, st, windNow, near);
   // losse geluiden die bij het moment horen
-  if (t > sndT.gull && w < .3 && t < 90) { gull(); sndT.gull = t + 2.2 + Math.random() * 3.5; }
+  if (t > sndT.gull) { gull(st > .4); sndT.gull = t + (st > .4 ? 6 + Math.random() * 6 : w > .3 ? 3 + Math.random() * 4 : 1.6 + Math.random() * 3); }
   if (w > .3 && t > sndT.creak) { creak(); sndT.creak = t + lerp(4.5, 1.3, st) + Math.random() * 1.5; }
   if (st > .4 && t > sndT.crash) { crash(); if (Math.random() < .5) flap(.4); sndT.crash = t + 1.4 + Math.random() * 1.4; }
   if (!sndT.bridge && t > TB - .9) { sndT.bridge = 1; bell(); bell(.38); }
@@ -537,6 +560,7 @@ function step(dt) {
       if (lives <= 0) { state = "sunk"; sunkT = 2.4; sfxSunk(); window.__sunk = (window.__sunk || 0) + 1; $("sunk").style.display = "flex"; } break; }
   }
   for (const c of cookies) { if (c.got) continue; const sx = c.wx - cam; if (Math.abs(sx - (BX + 20)) < 62 && Math.abs(c.y - by) < 44) { c.got = true; got++; sfxCookie(); hud(); pop("cook"); parts.push({ x: sx, y: c.y - 30, txt: "+1", col: "#F6C443", life: .9 }); for (let i = 0; i < 6; i++) parts.push({ x: sx + (Math.random() - .5) * 60, y: c.y + (Math.random() - .5) * 50, spark: 1, life: .5 }); } }
+  if (!sintT && Xat(T_END) - Xat(t) + 392 < W - 30) { sintT = true; shout("sint"); }      // zodra de steiger in beeld schuift, roept Sint
   if (t >= T_END) { state = "done"; t = T_END; by = DOCK; vy = 0; sfxArrive(); $("endui").style.display = "block";
     const tot = cookies.length, stars = clamp(Math.round((.6 * got / tot + .4 * lives / 5) * 5), 1, 5);
     const STAR = (on, i) => '<svg viewBox="0 0 54 54" style="animation-delay:' + (2.1 + i * .22) + 's"><path d="M27 4 l6.6 14.6 l15.9 1.8 l-11.8 10.8 l3.2 15.7 l-13.9 -8 l-13.9 8 l3.2 -15.7 l-11.8 -10.8 l15.9 -1.8 Z" fill="' + (on ? "#F6C443" : "#8A5228") + '" stroke="' + (on ? "#C98A1E" : "#7A4520") + '" stroke-width="2.5" stroke-linejoin="round"/></svg>';
