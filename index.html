@@ -360,11 +360,11 @@ const whoosh = () => burst(0, 1.6, "lowpass", 500, .4, .14, .7);
 // vijf niveaus; 5 is de volle tocht. k = hoeveel van de extra vaart, wf = windkracht, sf = golfslag, ki = kietelwinden,
 // iv = ruimte tussen obstakels, mf = na hoeveel vrije passages een strook wordt afgesloten, gate = kans op een poort
 const LEVELS = [
-  { name: "Kabbelend",    k: .25, wind: 0, storm: 0, wf: 0,   sf: 0,  ki: 0, iv: 1.9,  mf: 99, gate: 0,   whirl: 0, close: 0 },
-  { name: "Briesje",      k: .45, wind: 1, storm: 0, wf: .45, sf: 0,  ki: 0, iv: 1.55, mf: 99, gate: 0,   whirl: 0, close: 0 },
-  { name: "Stevige wind", k: .65, wind: 1, storm: 0, wf: .8,  sf: 0,  ki: 0, iv: 1.3,  mf: 6,  gate: .15, whirl: 1, close: 0 },
-  { name: "Ruwe zee",     k: .85, wind: 1, storm: 1, wf: .9,  sf: .7, ki: 0, iv: 1.12, mf: 4,  gate: .25, whirl: 1, close: 1 },
-  { name: "Storm",        k: 1,   wind: 1, storm: 1, wf: 1,   sf: 1,  ki: 1, iv: 1,    mf: 3,  gate: .35, whirl: 1, close: 1 }];
+  { name: "Pepernoten",   k: .25, obs: 0, safe: 1, clouds: 0, wind: 0, storm: 0, wf: 0,  sf: 0, ki: 0, iv: 1.45, mf: 99, gate: 0,   whirl: 0, close: 0 },
+  { name: "Rustig water", k: .45, obs: 1, safe: 0, clouds: 0, wind: 0, storm: 0, wf: 0,  sf: 0, ki: 0, iv: 1.6,  mf: 99, gate: 0,   whirl: 0, close: 0 },
+  { name: "Bewolkt",      k: .65, obs: 1, safe: 0, clouds: 1, wind: 0, storm: 0, wf: 0,  sf: 0, ki: 0, iv: 1.3,  mf: 6,  gate: .15, whirl: 1, close: 0 },
+  { name: "Stevige wind", k: .85, obs: 1, safe: 0, clouds: 1, wind: 1, storm: 0, wf: .9, sf: 0, ki: 0, iv: 1.12, mf: 4,  gate: .25, whirl: 1, close: 1 },
+  { name: "Storm",        k: 1,   obs: 1, safe: 0, clouds: 1, wind: 1, storm: 1, wf: 1,  sf: 1, ki: 1, iv: 1,    mf: 3,  gate: .35, whirl: 1, close: 1 }];
 let level = 5; try { level = clamp(+(QS.get("lv") || localStorage.getItem("level") || 5) || 5, 1, 5); } catch (_) {}
 let LV = LEVELS[level - 1];
 const PH = [0, 14, 32, 52, 76], T_SPRINT_END = 89.6, T_END = 98;
@@ -415,17 +415,17 @@ function generate(seed) {
     const room = dir > 0 ? hi - y : y - lo, step = Math.min(room, Math.max(Math.min(mn, mx), Math.min(mx, mn + rnd() * (mx - mn))));
     const ny = y + dir * step; lastDir = dir;
     const side = ny >= y ? "up" : "dn";             // het obstakel ligt waar je vandaan komt: dat is de reden om te sturen
-    place(t, ny, side, ph, 0, y, harbour);
-    if (ph >= 1 && !harbour && dtPrev > 1.9 && rnd() < LV.gate) place(t, ny, side === "up" ? "dn" : "up", ph, 34, y);   // soms een poort
+    if (LV.obs) place(t, ny, side, ph, 0, y, harbour);
+    if (LV.obs && ph >= 1 && !harbour && dtPrev > 1.9 && rnd() < LV.gate) place(t, ny, side === "up" ? "dn" : "up", ph, 34, y);   // soms een poort
     cookies.push({ wx: wx + 10, y: ny, t, got: false });
     // de randen zijn geen veilige sluiproute: daar liggen boeien en rotsen
-    if (ny - 217 > 150 && !harbour) items.push({ kind: "ball", wx: wx + 8, y: 229, t, hit: false });
-    if (650 - ny > 150 && !harbour) items.push({ kind: "rocks", wx: wx + 8, y: 652, t, hit: false });
+    if (LV.obs && ny - 217 > 150 && !harbour) items.push({ kind: "ball", wx: wx + 8, y: 229, t, hit: false });
+    if (LV.obs && 650 - ny > 150 && !harbour) items.push({ kind: "rocks", wx: wx + 8, y: 652, t, hit: false });
     if (!harbour) { const dy = ny > 420 ? 215 + rnd() * 40 : 640 + rnd() * 50; deco.push({ kind: stormAt(t) > .5 ? "wavelet" : pick(["gull", "smallrock", "gull"]), wx: wx + 260 + rnd() * 200, y: dy }); }
     // regel tegen rechtdoor varen: per strook water houden we bij hoeveel obstakels je er achter elkaar ongemoeid langs komt.
     // Wordt dat er te veel, dan komt er op die strook ook iets te liggen (de doorgang zelf blijft altijd vrij).
     const covers = (o, y0) => { const h = HITS[o.kind]; return h && Math.abs(y0 + 12 - (o.y + h[1])) < h[3] + 22; };
-    if (!harbour && !QS.get("nolazy")) for (let pass = 0; pass < (ph >= 2 ? 2 : 1); pass++) {
+    if (LV.obs && !harbour && !QS.get("nolazy")) for (let pass = 0; pass < (ph >= 2 ? 2 : 1); pass++) {
       let best = -1, bestRun = 0;
       for (let k = 0; k < bands.length; k++) { const y0 = 240 + k * 12; let hit = false; for (let i = i0; i < items.length; i++) if (covers(items[i], y0)) { hit = true; break; }
         if (!hit && bands[k] >= MAXFREE && Math.abs(y0 - ny) >= 96 && (bands[k] > bestRun || (bands[k] === bestRun && rnd() < .3))) { best = k; bestRun = bands[k]; } }
@@ -448,7 +448,7 @@ function generate(seed) {
     // tussenruimte: soms kort op elkaar, soms even lucht
     const r = rnd(), f = ph === 0 ? 1 : r < .46 ? (LV.close ? .6 : 1) : r < .82 ? 1 : 1.4; gapT = (IV[ph][0] + rnd() * IV[ph][1]) * f * (ph === 0 ? Math.min(LV.iv, 1.3) : LV.iv); tt += gapT;
   }
-  { const N = 15, all = cookies.slice().sort((a, b) => a.t - b.t);       // niet bij elke doorgang een pepernoot: 15 stuks, verspreid over de hele tocht
+  { const N = LV.obs ? 15 : 99, all = cookies.slice().sort((a, b) => a.t - b.t);       // niet bij elke doorgang een pepernoot: 15 stuks, verspreid over de hele tocht
     if (all.length > N) { cookies = []; for (let i = 0; i < N; i++) { const j = Math.min(all.length - 1, Math.floor((i + rnd()) * all.length / N)); if (cookies[cookies.length - 1] !== all[j]) cookies.push(all[j]); } } }
   { let worst = 0; const ts = [...new Set(items.filter(o => o.kind !== "bridge" && o.t > TB).map(o => o.t))].sort((a, b) => a - b);   // controlegetal: langste reeks obstakels die je op één rechte lijn ongemoeid voorbij vaart
     for (let y0 = 240; y0 <= 600; y0 += 12) { let run = 0; for (const tt of ts) { const hit = items.some(o => o.t === tt && HITS[o.kind] && Math.abs(y0 + 12 - (o.y + HITS[o.kind][1])) < HITS[o.kind][3] + 22); run = hit ? 0 : run + 1; worst = Math.max(worst, run); } }
@@ -456,7 +456,7 @@ function generate(seed) {
   way.push({ t: 93, y: 585 }, { t: 199, y: 585 });
   for (let i = 0; i < 6; i++) deco.push({ kind: "cloud", wx: Xat(53 + i * 3.6) + 300 + rnd() * 500, y: 205 + rnd() * 20, top: true });
   for (let i = 0; i < 8; i++) deco.push({ kind: i % 3 ? "wavelet" : "bigwave", wx: Xat(53 + i * 2.6) + 500 + rnd() * 500, y: rnd() < .5 ? 215 + rnd() * 30 : 690 + rnd() * 20 });
-  for (let t0 = 19 + rnd() * 5; t0 < 86; t0 += 10 + rnd() * 6) over.push({ t0, y: 250 + rnd() * 330, s: 2.3 + rnd() * .7 });   // wolken die overdrijven
+  if (LV.clouds) for (let t0 = 19 + rnd() * 5; t0 < 86; t0 += 10 + rnd() * 6) over.push({ t0, y: 250 + rnd() * 330, s: 2.3 + rnd() * .7 });   // wolken die overdrijven
 }
 function routeY(t) { for (let i = 1; i < way.length; i++) if (t <= way[i].t) { const a = way[i - 1], b = way[i], k = (t - a.t) / (b.t - a.t); return lerp(a.y, b.y, k * k * (3 - 2 * k)); } return 585; }
 
@@ -523,7 +523,7 @@ function badge() {   // alleen de wind
   const w = windAt(t) > .5, st = stormAt(t) > .5, ph = phaseAt(t);
   const key = state === "done" ? "d" : w ? (st ? "s" : "k") + windDir + (warn > 0) + (kiWarn > 0 || kiGust > 0) : "p" + (ph === 1 || ph === 4); if (key === badgeKey) return; badgeKey = key;
   const ki = kiWarn > 0 || kiGust > 0, b = $("badge"); b.className = ki && w ? "alarm" : st && w ? "storm" : w ? "tickle" : "";
-  b.innerHTML = state === "done" ? CALM + "Windstil" : w ? ARROW(ki ? kiDir : windDir, st ? "#fff" : "#1B4F6B") + ((kiWarn > 0 || kiGust > 0) ? "Kietelwind!" : warn > 0 ? "Wind draait!" : st ? "Storm" : "Wind") + " <small>windkracht " + (st ? (level === 4 ? 8 : 9) : level === 2 ? 3 : level === 3 ? 4 : 5) + "</small>"
+  b.innerHTML = state === "done" ? CALM + "Windstil" : w ? ARROW(ki ? kiDir : windDir, st ? "#fff" : "#1B4F6B") + ((kiWarn > 0 || kiGust > 0) ? "Kietelwind!" : warn > 0 ? "Wind draait!" : st ? "Storm" : "Wind") + " <small>windkracht " + (st ? 9 : 5) + "</small>"
     : (ph === 1 || ph === 4) ? CALM + "Lichte bries" : CALM + "Windstil";
 }
 function pop(el) { $(el).classList.add("pop"); setTimeout(() => $(el).classList.remove("pop"), 380); }
@@ -562,7 +562,7 @@ function step(dt) {
   if (st > .6 && LV.ki) { if (!kiNext) kiNext = t + 3.5; if (t > kiNext) { kiDir = rnd() < .5 ? 1 : -1; kiWarn = .9; kiNext = t + 5 + rnd() * 3; tone(900, 0, .55, "sine", .07, 1800); } }
   if (kiWarn > 0) { kiWarn -= dt; if (kiWarn <= 0) { kiGust = 1.1; flap(); burst(0, 1.1, "bandpass", 700, 1.5, .3, .15); } }
   kiGust = Math.max(0, kiGust - dt); kiNow += ((kiGust > 0 ? kiDir : 0) - kiNow) * Math.min(1, dt * 7);
-  const waves = (.12 + .88 * st) * (level === 1 ? .5 : lerp(1, LV.sf, st)), heave = waves * 60 * Math.sin(t * 2.4) + waves * 28 * Math.sin(t * 5.1);
+  const waves = (.12 + .88 * st) * (level === 1 ? .5 : 1), heave = waves * 60 * Math.sin(t * 2.4) + waves * 28 * Math.sin(t * 5.1);
   const cam = Xat(t);
   // draaikolken zuigen
   let suck = 0, near = 0;
@@ -579,7 +579,7 @@ function step(dt) {
   vy += (want - vy) * Math.min(1, dt * lerp(9, 4.2, st));          // in de storm reageert het stuur trager
   by = clamp(by + vy * dt, 205, 625); by += (DOCK - by) * Math.min(1, dt * 2.2) * auto;
   // botsingen
-  if (inv <= 0 && !QS.get("god")) for (const o of items) {
+  if (inv <= 0 && !QS.get("god") && !LV.safe) for (const o of items) {
     if (o.hit) continue; const sx = swimX(o) - cam; if (sx < 60 || sx > 560) continue;
     let h = false;
     if (o.kind === "bridge") h = Math.abs(sx + 32 - (BX + 8)) < 100 && (by + 12 < 520 || by + 12 > 622);
